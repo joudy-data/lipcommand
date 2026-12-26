@@ -1,0 +1,12 @@
+.venv/
+.cache/
+data/
+logs/
+__pycache__/
+.pytest_cache/
+.env
+.ruff_cache/
+.DS_Store
+
+# course material, not for publishing
+project_05_student_guide.pdf

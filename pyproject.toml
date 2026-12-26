@@ -1,0 +1,33 @@
+[project]
+name = "p05-lip-commands"
+version = "1.0.0"
+description = "Live-coding project 05: silent commands recognised from lip movement."
+requires-python = "==3.12.*"
+dependencies = [
+    "fastapi==0.165.0",
+    "mediapipe==1.3.0",
+    "numpy==2.5.5",
+    "pydantic==2.14.4",
+    "python-multipart==0.0.34",
+    "scikit-learn==1.9.1",
+    "uvicorn==0.54.0",
+]
+
+[tool.uv]
+package = false
+environments = [
+    "sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "sys_platform == 'win32'",
+    "sys_platform == 'linux'",
+]
+
+[tool.pytest.ini_options]
+markers = ["real_model: loads the real MediaPipe model (needs .cache)"]
+# FastAPI imports a deprecated OpenTelemetry module: not our code, not our warning.
+filterwarnings = ["ignore:The opentelemetry._logs module is deprecated:DeprecationWarning"]
+
+[dependency-groups]
+dev = [
+    "httpx2==2.18.0",
+    "pytest==9.0.2",
+]

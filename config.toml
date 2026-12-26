@@ -1,0 +1,25 @@
+# LipCommand settings. Change behaviour here, not in the code.
+
+[service]
+db_path = "data/lipcmd.sqlite3"   # commands, samples (lip points only) and models
+model_dir = "data/models"         # one .npz file per trained model version
+log_path = "logs/recognitions.jsonl"
+max_upload_bytes = 20_971_520     # 20 MB per clip
+max_clip_seconds = 4.0            # a command is short; longer clips are refused
+
+[landmarks]
+model_url = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
+model_sha256 = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"
+model_path = ".cache/face_landmarker.task"
+min_face_ratio = 0.8              # a clip needs a face in at least 80% of its frames
+
+[features]
+steps = 16                        # every clip is resampled to this many frames
+trim = false                      # true: cut still frames first (worse on our data)
+
+[training]
+min_samples = 5                   # per command, before training is allowed
+folds = 5                         # cross-validation folds for the reported accuracy
+
+[recognize]
+min_confidence = 0.6              # below this the answer is "unknown"

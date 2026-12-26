@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LipCommand</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 900px; margin: 1.5rem auto; padding: 0 1rem; }
+  .row { display: flex; gap: 1.5rem; flex-wrap: wrap; }
+  video { width: 360px; max-width: 100%; border-radius: 8px; background: #222; transform: scaleX(-1); }
+  fieldset { border: 1px solid #ccc; border-radius: 8px; margin: .6rem 0; }
+  table { border-collapse: collapse; }
+  td, th { border-bottom: 1px solid #ddd; padding: .25rem .6rem; text-align: left; }
+  #answer { font-size: 2.2rem; font-weight: bold; min-height: 2.6rem; }
+  #status { color: #555; min-height: 1.3rem; }
+  button { margin: .2rem 0; }
+</style>
+</head>
+<body>
+<h1>LipCommand</h1>
+<p>Say a command <b>silently</b>, facing the camera. Only lip points are stored; the video
+is deleted on the server as soon as it is read.</p>
+<div class="row">
+  <div>
+    <video id="camera" autoplay muted playsinline></video>
+    <p id="status">Allow the camera to start.</p>
+    <p id="answer"></p>
+  </div>
+  <div>
+    <fieldset>
+      <legend>1. Commands</legend>
+      <form id="new-command">
+        <input name="name" placeholder="e.g. افتح" required maxlength="40">
+        <button type="submit">Add</button>
+      </form>
+      <table id="commands"><tr><th>command</th><th>samples</th><th></th></tr></table>
+    </fieldset>
+    <fieldset>
+      <legend>2. Train</legend>
+      <button id="train">Train a new model</button>
+      <div id="model"></div>
+    </fieldset>
+    <fieldset>
+      <legend>3. Recognise</legend>
+      <button id="recognize">Record and recognise</button>
+    </fieldset>
+  </div>
+</div>
+<script>
+// The page only uses the public API: /commands, /samples, /model, /recognize.
+const SECONDS = 1.6;  // one command fits in this time
+const statusEl = document.getElementById("status");
+const answer = document.getElementById("answer");
+let stream = null;
+
+async function startCamera() {
+  stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 }, audio: false });
+  document.getElementById("camera").srcObject = stream;
+  statusEl.textContent = "Camera ready.";
+}
+
+function record() {
+  // MediaRecorder writes WebM (Chrome, Firefox) or MP4 (Safari): both are fine.
+  return new Promise((resolve) => {
+    const recorder = new MediaRecorder(stream);
+    const parts = [];
+    recorder.ondataavailable = (e) => parts.push(e.data);
+    recorder.onstop = () => resolve(new Blob(parts, { type: recorder.mimeType }));
+    recorder.start();
+    statusEl.textContent = "Recording... say it now";
+    setTimeout(() => recorder.stop(), SECONDS * 1000);
+  });
+}
+
+function asForm(blob) {
+  const form = new FormData();
+  form.append("file", blob, blob.type.includes("mp4") ? "clip.mp4" : "clip.webm");
+  return form;
+}
+
+async function call(url, options = {}) {
+  const response = await fetch(url, options);
+  const body = response.status === 204 ? null : await response.json();
+  if (!response.ok) throw new Error(typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail));
+  return body;
+}
+
+function esc(text) {
+  // Command names come from users: never put them into HTML unescaped.
+  const span = document.createElement("span");
+  span.textContent = text;
+  return span.innerHTML;
+}
+
+async function refresh() {
+  const commands = await call("/commands");
+  const table = document.getElementById("commands");
+  table.innerHTML = "<tr><th>command</th><th>samples</th><th></th></tr>" + commands.map((c) => `
+    <tr><td>${esc(c.name)}</td><td>${c.samples}</td>
+    <td><button data-sample="${c.links.samples}">Record sample</button></td></tr>`).join("");
+}
+
+document.getElementById("new-command").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const name = new FormData(event.target).get("name");
+  try {
+    await call("/commands", { method: "POST", headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ name }) });
+    event.target.reset();
+    await refresh();
+  } catch (e) { statusEl.textContent = e.message; }
+});
+
+document.getElementById("commands").addEventListener("click", async (event) => {
+  const url = event.target.dataset.sample;
+  if (!url) return;
+  try {
+    const sample = await call(url, { method: "POST", body: asForm(await record()) });
+    statusEl.textContent = `Saved: ${sample.frames} frames, face in ${Math.round(sample.face_ratio * 100)}% of them.`;
+    await refresh();
+  } catch (e) { statusEl.textContent = e.message; }
+});
+
+document.getElementById("train").addEventListener("click", async () => {
+  try {
+    statusEl.textContent = "Training...";
+    await call("/model/train", { method: "POST" });
+    await checkModel();
+    statusEl.textContent = "Model ready.";
+  } catch (e) { statusEl.textContent = e.message; }
+});
+
+document.getElementById("recognize").addEventListener("click", async () => {
+  try {
+    const r = await call("/recognize", { method: "POST", body: asForm(await record()) });
+    answer.textContent = r.command ?? "?";
+    statusEl.textContent = `confidence ${Math.round(r.confidence * 100)}%, model v${r.model_version}, ${r.ms} ms`;
+  } catch (e) { statusEl.textContent = e.message; }
+});
+
+async function checkModel() {
+  // No model yet (409): recognising is pointless, so say what to do first.
+  const recognizeButton = document.getElementById("recognize");
+  const response = await fetch("/model");
+  const m = await response.json();
+  recognizeButton.disabled = !response.ok;
+  document.getElementById("model").textContent = response.ok
+    ? `Version ${m.version}: ${Math.round(m.accuracy * 100)}% (cross-validated, ${m.samples} samples)`
+    : "No model yet: record samples, then train.";
+}
+
+startCamera().catch((e) => { statusEl.textContent = `Camera: ${e.message}`; });
+refresh();
+checkModel();
+</script>
+</body>
+</html>
